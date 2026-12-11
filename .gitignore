@@ -1,0 +1,12 @@
+ModConfig.jsonc
+ModConfig.json
+ModConfig.props
+ModConfig.generated.props
+.build/
+Releases/
+bin/
+obj/
+*.html
+*.zip
+*.md
+*.mp4

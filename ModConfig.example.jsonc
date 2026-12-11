@@ -1,0 +1,18 @@
+{
+  "Mod name": "ValeriusLocationGenerator",
+  "Mod display name": "Valerius Location Generator",
+  "Mod GUID": "valerius.locationgenerator",
+  "Mod version": "1.0.0",
+  "Mod package name": "ValeriusLocationGenerator",
+  "Mod description": "Shared adaptive terrain and location generation API for Valheim mods.",
+  "Mod website": "",
+  "Package dependencies": [
+    "denikson-BepInExPack_Valheim-5.4.2360",
+    "ValheimModding-Jotunn-2.30.3"
+  ],
+  "DLL references": [
+    "Jotunn.dll"
+  ],
+  "Valheim Path": "",
+  "Mod profile path": ""
+}

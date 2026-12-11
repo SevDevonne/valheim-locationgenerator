@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <BaseOutputPath>.build/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath>.build/obj/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(MSBuildProjectDirectory)/.build/obj/</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Deterministic>true</Deterministic>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+  <Import Project="$(MSBuildProjectDirectory)/.build/Config/ModConfig.generated.props" Condition="Exists('$(MSBuildProjectDirectory)/.build/Config/ModConfig.generated.props')" />
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <EmbeddedResource Include="src/**/*.xml">
+      <LogicalName>%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <Target Name="CheckConfiguration" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(ModBuildConfigured)' != 'true'" Text="Generated compiler configuration was not imported. Run build.cmd." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/.build/Config/ModIdentity.g.cs')" Text="Generated ModIdentity.g.cs is missing. Run build.cmd." />
+  </Target>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>
