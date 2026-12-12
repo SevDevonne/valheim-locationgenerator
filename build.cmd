@@ -431,14 +431,15 @@ function Package-Release($c) {
     [IO.Directory]::CreateDirectory($stage) | Out-Null
     try {
         $dll = $c.'Mod name' + '.dll'
-        Copy-Verified (Join-Path $buildRoot "bin/Release/net48/$dll") (Join-Path $stage $dll)
+        $pluginStage = Join-Path $stage 'plugins'
+        Copy-Verified (Join-Path $buildRoot "bin/Release/net48/$dll") (Join-Path $pluginStage $dll)
         foreach ($name in @('README.md','icon.png','CHANGELOG.md')) {
             $p = Join-Path $root $name
             if (Test-Path -LiteralPath $p -PathType Leaf) { Copy-Verified $p (Join-Path $stage $name) }
             elseif ($name -ne 'CHANGELOG.md') { throw "Release requires $name" }
         }
         Copy-Verified (Join-Path $buildRoot 'Config/manifest.json') (Join-Path $stage 'manifest.json')
-        Copy-Assets $stage
+        Copy-Assets $pluginStage
         Write-Archive $stage (Join-Path $root ('Releases/' + $c.'Mod package name' + '-' + $c.'Mod version' + '.zip'))
     } finally { Remove-Item -LiteralPath $stage -Recurse -Force }
     $stage = Join-Path $buildRoot ('SourcePackage_' + [guid]::NewGuid().ToString('N'))

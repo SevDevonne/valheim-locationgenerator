@@ -29,14 +29,6 @@ namespace ValeriusLocationGenerator
 
             internal float OuterRadius =>
                 PlatformRadius + (BlendProfile?.Maximum ?? 0f);
-
-            internal Site WithClutterRadius(float radius)
-            {
-                if (ClutterRadius.Equals(radius)) return this;
-                var copy = (Site)MemberwiseClone();
-                copy.ClutterRadius = radius;
-                return copy;
-            }
         }
 
         private static bool SamePoint(Vector3 a, Vector3 b) =>
@@ -95,68 +87,74 @@ namespace ValeriusLocationGenerator
         {
             var next = new List<Site>();
             List<ZDO> proxies = null;
+            var anchors = new Dictionary<string, List<ZDO>>(StringComparer.Ordinal);
             foreach (var instance in ZoneSystem.instance.GetLocationList())
             {
                 Definition definition = Find(instance.m_location);
-                if (definition == null)
-                {
-                    continue;
-                }
+                if (definition == null) continue;
 
                 Vector3 center = instance.m_position;
                 Site old = Array.Find(previous, s => s.Name == definition.Name && SamePoint(s.Center, center));
                 var snapshot = definition.TerrainSnapshot;
                 float baseOffset = snapshot?.BaseOffset ?? 0f;
-                // Reconcile saved blueprint terrain with the actual structure root on world load.
-                bool sameSnapshot = old != null && old.HasSnapshot &&
-                    (!instance.m_placed || old.Yaw.HasValue) &&
-                    old.PlatformRadius == definition.PlatformRadius && old.BaseOffset == baseOffset;
-                if (old != null && (snapshot == null ||
-                    (sameSnapshot && (!loadedNow || !instance.m_placed))))
+                bool sameSettings = old != null && old.HasSnapshot == (snapshot != null) &&
+                    old.Smooth == definition.SmoothTerrain && old.PlatformRadius == definition.PlatformRadius &&
+                    old.ProtectionRadius == definition.ProtectionRadius && old.VegetationRadius == definition.VegetationRadius &&
+                    old.ClutterRadius == definition.ClutterRadius && old.BaseOffset == baseOffset;
+
+                // Reconcile placed procedural terrain too, not only blueprint height snapshots.
+                if (sameSettings && (!instance.m_placed || (!loadedNow && old.Yaw.HasValue)))
                 {
-                    next.Add(old.WithClutterRadius(definition.ClutterRadius));
+                    next.Add(old);
                     continue;
                 }
 
                 float? yaw = old?.Yaw;
-                var natural = new NaturalTerrain(WorldGenerator.instance);
                 if (instance.m_placed)
                 {
-                    proxies ??= CollectProxies();
-                    ZDO proxy = FindProxy(definition.Name, center, proxies);
-                    if (proxy != null)
+                    ZDO placed = null;
+                    if (definition.IsAnchor != null && ZDOMan.instance != null)
                     {
-                        center = proxy.GetPosition();
-                        yaw = proxy.GetRotation().eulerAngles.y;
+                        if (!anchors.TryGetValue(definition.Name, out List<ZDO> candidates))
+                        {
+                            candidates = CollectAnchors(instance.m_location, definition);
+                            anchors.Add(definition.Name, candidates);
+                        }
+                        placed = candidates.Find(z => SamePoint(z.GetPosition(), center));
+                    }
+                    if (placed == null && ZDOMan.instance != null)
+                    {
+                        proxies ??= CollectZdos(ZoneSystem.instance.m_locationProxyPrefab.name);
+                        placed = FindProxy(definition.Name, center, proxies);
+                    }
+                    if (placed != null)
+                    {
+                        center = placed.GetPosition();
+                        yaw = placed.GetRotation().eulerAngles.y;
                     }
                     else
                     {
-                        _log.LogWarning($"Could not find the placed structure for {definition.Name}; its saved terrain could not be updated.");
-                        if (old != null && old.Yaw.HasValue)
-                        {
-                            center = old.Center;
-                        }
-                        else
-                        {
-                            if (old != null)
-                            {
-                                next.Add(old.WithClutterRadius(definition.ClutterRadius));
-                                continue;
-                            }
-                            snapshot = null;
-                            baseOffset = 0f;
-                        }
+                        // Never derive a new natural platform elevation under an existing building.
+                        if (old != null) center = old.Center;
+                        if (loadedNow || old == null)
+                            _log.LogWarning($"Could not find the placed structure for {definition.Name}; retaining its saved location elevation.");
                     }
                 }
-                else if (definition.SmoothTerrain)
+
+                // Preserve cached profiles when all relevant inputs still match. Rebuild older
+                // procedural sites without a recorded placement rotation once they are reconciled.
+                if (sameSettings && old.Center.Equals(center) && old.Yaw.Equals(yaw) &&
+                    (!instance.m_placed || old.Yaw.HasValue || !loadedNow))
+                {
+                    next.Add(old);
+                    continue;
+                }
+
+                var natural = new NaturalTerrain(WorldGenerator.instance);
+                if (!instance.m_placed && definition.SmoothTerrain)
                 {
                     natural.PlatformRange(center, definition.PlatformRadius, out float minimum, out float maximum);
                     center.y = Mathf.Max(ZoneSystem.instance.m_waterLevel + Mathf.Max(0f, instance.m_location.m_minAltitude), (minimum + maximum) * .5f);
-                }
-                if (sameSnapshot && old.Center.Equals(center) && old.Yaw.Equals(yaw))
-                {
-                    next.Add(old.WithClutterRadius(definition.ClutterRadius));
-                    continue;
                 }
                 var site = new Site
                 {
@@ -181,21 +179,42 @@ namespace ValeriusLocationGenerator
             return next;
         }
 
-        private static List<ZDO> CollectProxies()
+        private static List<ZDO> CollectAnchors(ZoneSystem.ZoneLocation location, Definition definition)
         {
-            var proxies = new List<ZDO>();
+            var result = new List<ZDO>();
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                location.m_prefab.Load();
+                try
+                {
+                    GameObject asset = location.m_prefab.Asset;
+                    if (asset != null)
+                        foreach (ZNetView view in asset.GetComponentsInChildren<ZNetView>(true))
+                            if (definition.IsAnchor(view.gameObject)) names.Add(view.gameObject.name);
+                }
+                finally { location.m_prefab.Release(); }
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning($"Could not inspect anchors for {definition.Name}: {ex.Message}");
+            }
+            foreach (string name in names)
+                result.AddRange(CollectZdos(name));
+            return result;
+        }
+
+        private static List<ZDO> CollectZdos(string prefab)
+        {
+            var records = new List<ZDO>();
             int index = 0;
             bool complete;
-
             do
             {
-                complete = ZDOMan.instance.GetAllZDOsWithPrefabIterative(
-                    ZoneSystem.instance.m_locationProxyPrefab.name,
-                    proxies, ref index);
+                complete = ZDOMan.instance.GetAllZDOsWithPrefabIterative(prefab, records, ref index);
             }
             while (!complete);
-
-            return proxies;
+            return records;
         }
 
         private static ZDO FindProxy(string name, Vector3 center, List<ZDO> proxies)

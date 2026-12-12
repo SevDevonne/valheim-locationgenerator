@@ -48,7 +48,11 @@ namespace ValeriusLocationGenerator
         {
             if (zdo == null) return false;
             if (!string.IsNullOrEmpty(zdo.GetString(ParentKey)))
-                return key == null || zdo.GetString(ScopeKey) == key;
+            {
+                string scope = zdo.GetString(ScopeKey);
+                if (key == null || scope == key) return true;
+                if (!string.IsNullOrEmpty(scope)) return false;
+            }
             string legacy = LegacyScope(zdo);
             return legacy != null && (key == null || legacy == key);
         }

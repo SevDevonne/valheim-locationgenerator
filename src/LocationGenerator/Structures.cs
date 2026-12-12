@@ -126,8 +126,14 @@ namespace ValeriusLocationGenerator
         public static bool IsManaged(Component component, string structureKey)
         {
             if (component == null) return false;
-            ZNetView view = component.GetComponentInParent<ZNetView>();
-            return view != null && StructureNetwork.IsManaged(view.GetZDO(), structureKey);
+            for (Transform current = component.transform; current != null; current = current.parent)
+            {
+                ZNetView view = current.GetComponent<ZNetView>();
+                if (view != null && StructureNetwork.IsManaged(view.GetZDO(), structureKey)) return true;
+                StructureNetwork holder = current.GetComponent<StructureNetwork>();
+                if (holder != null && (structureKey == null || holder.Key == structureKey)) return true;
+            }
+            return false;
         }
 
         private static string Stamp(List<StructurePart> parts, bool protect, string key)
